@@ -17,6 +17,16 @@
     <!-- Phosphor Icons (Pengganti Lucide-React untuk ikon) -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
 
+    <!-- Firebase SDK Import Map -->
+    <script type="importmap">
+    {
+      "imports": {
+        "firebase/app": "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js",
+        "firebase/firestore": "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js"
+      }
+    }
+    </script>
+
     <style>
         /* CSS Murni untuk Tampilan Frontend / Pengunjung */
         .portfolio-theme {
@@ -260,13 +270,13 @@
             </div>
         </header>
 
-        <!-- Tempat Notifikasi Error GitHub / Firebase -->
+        <!-- Tempat Notifikasi Error Firebase -->
         <div id="firebase-warning-container" class="max-w-6xl mx-auto px-4 mt-6 hidden">
             <div class="bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded-xl shadow-sm flex items-start gap-3">
                 <i class="ph ph-warning-circle text-xl text-yellow-500 mt-0.5"></i>
                 <div>
-                    <strong class="block mb-1">Database Belum Terhubung (Peringatan GitHub Pages)</strong>
-                    <span class="text-sm">Kamu tidak akan bisa menyimpan atau mengedit data. Silakan buka file HTML ini di Text Editor kamu dan isi bagian <code>firebaseConfigExternal</code> dengan konfigurasi Firebase milikmu sendiri agar panel admin ini berfungsi penuh di GitHub.</span>
+                    <strong class="block mb-1" id="firebase-warning-title">Koneksi Database Firestore Bermasalah</strong>
+                    <span class="text-sm" id="firebase-warning-msg">Tidak dapat memuat data dari Firestore. Pastikan aturan keamanan (Security Rules) di Firebase Console mengizinkan akses.</span>
                 </div>
             </div>
         </div>
@@ -351,33 +361,98 @@
         </main>
     </div>
 
-    <!-- SCRIPT UTAMA VANILLA JAVASCRIPT -->
-    <script>
-        // 1. STATE APP VANILLA JS MENGGUNAKAN LOCAL STORAGE
-        const STORAGE_KEY_PROJECTS = 'callista_projects';
-        const STORAGE_KEY_HOBBIES = 'callista_hobbies';
+    <!-- SCRIPT UTAMA VANILLA JAVASCRIPT + FIREBASE FIRESTORE -->
+    <script type="module">
+        // Import the functions you need from the SDKs you need
+        import { initializeApp } from "firebase/app";
+        import { 
+            getFirestore, 
+            initializeFirestore,
+            collection, 
+            doc, 
+            addDoc, 
+            updateDoc, 
+            deleteDoc, 
+            onSnapshot 
+        } from "firebase/firestore";
+        // TODO: Add SDKs for Firebase products that you want to use
+        // https://firebase.google.com/docs/web/setup#available-libraries
 
-        let projects = JSON.parse(localStorage.getItem(STORAGE_KEY_PROJECTS)) || [];
-        let hobbies = JSON.parse(localStorage.getItem(STORAGE_KEY_HOBBIES)) || [];
-        
+        // Your web app's Firebase configuration
+        const firebaseConfig = {
+          apiKey: "AIzaSyA37B9tVK39HoxcZYUBaWb8eWmlqy5eDhQ",
+          authDomain: "my-portofolio-25f76.firebaseapp.com",
+          projectId: "my-portofolio-25f76",
+          storageBucket: "my-portofolio-25f76.firebasestorage.app",
+          messagingSenderId: "46218004743",
+          appId: "1:46218004743:web:d61edb7af85246db9a1da2"
+        };
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        let db;
+        try {
+            db = initializeFirestore(app, {
+                experimentalAutoDetectLongPolling: true,
+            });
+        } catch (e) {
+            db = getFirestore(app);
+        }
+
+        // State Aplikasi
+        let projects = [];
+        let hobbies = [];
         let activeAdminTab = 'projects';
         let editingItemId = null;
         let isAdmin = false;
+
+        // Referensi Koleksi Firestore
+        const projectsCol = collection(db, 'projects');
+        const hobbiesCol = collection(db, 'hobbies');
 
         // Elemen View
         const elViewFrontend = document.getElementById('view-frontend');
         const elViewLogin = document.getElementById('view-login');
         const elViewDashboard = document.getElementById('view-dashboard');
 
-        // Initial Render
-        window.addEventListener('DOMContentLoaded', () => {
-            // Sembunyikan peringatan database karena kita pakai Local Storage
+        // Setup Listener Realtime Firestore
+        onSnapshot(projectsCol, (snapshot) => {
+            projects = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            projects.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+            renderFrontendProjects();
+            if (activeAdminTab === 'projects' && !elViewDashboard.classList.contains('hidden-view')) {
+                renderAdminList();
+            }
             const warningContainer = document.getElementById('firebase-warning-container');
             if (warningContainer) warningContainer.classList.add('hidden');
-            
-            renderFrontendProjects();
-            renderFrontendHobbies();
+        }, (error) => {
+            console.error("Firestore Projects Listener Error:", error);
+            const warningContainer = document.getElementById('firebase-warning-container');
+            const warningMsg = document.getElementById('firebase-warning-msg');
+            if (warningMsg) warningMsg.innerText = "Error: " + error.message;
+            if (warningContainer) warningContainer.classList.remove('hidden');
         });
+
+        onSnapshot(hobbiesCol, (snapshot) => {
+            hobbies = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            hobbies.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+            renderFrontendHobbies();
+            if (activeAdminTab === 'hobbies' && !elViewDashboard.classList.contains('hidden-view')) {
+                renderAdminList();
+            }
+            const warningContainer = document.getElementById('firebase-warning-container');
+            if (warningContainer) warningContainer.classList.add('hidden');
+        }, (error) => {
+            console.error("Firestore Hobbies Listener Error:", error);
+            const warningContainer = document.getElementById('firebase-warning-container');
+            const warningMsg = document.getElementById('firebase-warning-msg');
+            if (warningMsg) warningMsg.innerText = "Error: " + error.message;
+            if (warningContainer) warningContainer.classList.remove('hidden');
+        });
+
+        // Initial Render
+        renderFrontendProjects();
+        renderFrontendHobbies();
 
         // Fungsi Routing Sederhana
         window.switchView = (viewName) => {
@@ -400,9 +475,10 @@
             }
         };
 
-        // Render ke HTML
+        // Render ke HTML Frontend
         function renderFrontendProjects() {
             const container = document.getElementById('frontend-projects-container');
+            if (!container) return;
             const data = projects.length > 0 ? projects : [{ id: 'dummy', title: 'Belum ada Proyek', description: 'Admin belum menambahkan proyek ICT.' }];
             
             container.innerHTML = data.map(p => {
@@ -419,6 +495,7 @@
 
         function renderFrontendHobbies() {
             const container = document.getElementById('frontend-hobbies-container');
+            if (!container) return;
             const data = hobbies.length > 0 ? hobbies : [{ id: 'dummy', title: 'Belum ada Hobi', description: 'Admin belum menambahkan hobi.' }];
             
             container.innerHTML = data.map(h => {
@@ -490,7 +567,7 @@
         window.editItem = (id) => {
             const list = activeAdminTab === 'projects' ? projects : hobbies;
             const item = list.find(i => i.id === id);
-            if(!item) return;
+            if (!item) return;
 
             editingItemId = id;
             document.getElementById('form-item-id').value = id;
@@ -504,74 +581,67 @@
             document.getElementById('btn-cancel-form').classList.remove('hidden');
         };
 
-        window.deleteItem = (id) => {
+        window.deleteItem = async (id) => {
             if (!confirm("Apakah Anda yakin ingin menghapus item ini?")) return;
-            
-            if (activeAdminTab === 'projects') {
-                projects = projects.filter(p => p.id !== id);
-                localStorage.setItem(STORAGE_KEY_PROJECTS, JSON.stringify(projects));
-            } else {
-                hobbies = hobbies.filter(h => h.id !== id);
-                localStorage.setItem(STORAGE_KEY_HOBBIES, JSON.stringify(hobbies));
+            const collectionName = activeAdminTab === 'projects' ? 'projects' : 'hobbies';
+            try {
+                await deleteDoc(doc(db, collectionName, id));
+            } catch (error) {
+                console.error("Gagal menghapus data dari Firestore:", error);
+                alert("Gagal menghapus item: " + error.message);
             }
-            renderAdminList();
         };
 
-        // Simpan Data (Create/Update)
-        document.getElementById('admin-form').addEventListener('submit', (e) => {
+        // Simpan Data (Create/Update) ke Firestore
+        document.getElementById('admin-form').addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            const title = document.getElementById('form-title').value;
-            const description = document.getElementById('form-description').value;
-            const link = document.getElementById('form-link').value;
+            const title = document.getElementById('form-title').value.trim();
+            const description = document.getElementById('form-description').value.trim();
+            const link = document.getElementById('form-link').value.trim();
             
-            const payload = {
-                title,
-                description: description || '',
-                link: link || '',
-                updatedAt: Date.now()
-            };
+            if (!title) return;
+
+            const collectionName = activeAdminTab === 'projects' ? 'projects' : 'hobbies';
+            const colRef = collection(db, collectionName);
 
             const btnSubmit = document.getElementById('btn-submit-form');
+            const originalText = btnSubmit.innerText;
             btnSubmit.innerText = "Menyimpan...";
             btnSubmit.disabled = true;
 
-            // Sedikit jeda agar terlihat interaktif
-            setTimeout(() => {
+            try {
                 if (editingItemId) {
-                    if (activeAdminTab === 'projects') {
-                        const idx = projects.findIndex(p => p.id === editingItemId);
-                        if(idx !== -1) projects[idx] = { ...projects[idx], ...payload };
-                        localStorage.setItem(STORAGE_KEY_PROJECTS, JSON.stringify(projects));
-                    } else {
-                        const idx = hobbies.findIndex(h => h.id === editingItemId);
-                        if(idx !== -1) hobbies[idx] = { ...hobbies[idx], ...payload };
-                        localStorage.setItem(STORAGE_KEY_HOBBIES, JSON.stringify(hobbies));
-                    }
+                    const docRef = doc(db, collectionName, editingItemId);
+                    await updateDoc(docRef, {
+                        title,
+                        description: description || '',
+                        link: link || '',
+                        updatedAt: Date.now()
+                    });
                 } else {
-                    payload.id = Date.now().toString(); // Generate unique ID
-                    payload.createdAt = Date.now();
-                    
-                    if (activeAdminTab === 'projects') {
-                        projects.push(payload);
-                        localStorage.setItem(STORAGE_KEY_PROJECTS, JSON.stringify(projects));
-                    } else {
-                        hobbies.push(payload);
-                        localStorage.setItem(STORAGE_KEY_HOBBIES, JSON.stringify(hobbies));
-                    }
+                    await addDoc(colRef, {
+                        title,
+                        description: description || '',
+                        link: link || '',
+                        createdAt: Date.now(),
+                        updatedAt: Date.now()
+                    });
                 }
-                
                 window.resetForm();
-                renderAdminList();
-                
+            } catch (error) {
+                console.error("Gagal menyimpan data ke Firestore:", error);
+                alert("Gagal menyimpan data: " + error.message);
+            } finally {
                 btnSubmit.disabled = false;
-                btnSubmit.innerText = 'Tambahkan';
-            }, 300);
+                btnSubmit.innerText = originalText;
+            }
         });
 
         // Render List di Dashboard Admin
         function renderAdminList() {
             const container = document.getElementById('admin-list-container');
+            if (!container) return;
             const listData = activeAdminTab === 'projects' ? projects : hobbies;
 
             if (listData.length === 0) {
